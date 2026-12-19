@@ -440,7 +440,7 @@ def api_league_detail(lid):
     if not info:
         return jsonify({'error': 'Not found'}), 404
 
-    # Ultimi 30 per la tabella (desc)
+    # Ultimi 30 per la tabella (desc) dal football.db (storico profondo da HTML)
     recent = query("""
         SELECT season, date_str, time_str, home_team, away_team,
                ht_home, ht_away, st_home, st_away, ft_home, ft_away,
@@ -450,6 +450,57 @@ def api_league_detail(lid):
         ORDER BY sort_date DESC, time_str DESC
         LIMIT 30
     """, (lid,))
+
+    # Top-up da Turso predictions_log (match recenti raccolti dall'app via api-sports,
+    # senza n8n) cosi' lo storico resta aggiornato anche se gli HTML sono fermi.
+    turso_recent = []
+    try:
+        import predictions_settlement as _pset
+        _tl = _pset._turso_select_rows(
+            "SELECT season, date_utc, home_team_name, away_team_name, "
+            "ht_home, ht_away, ft_home, ft_away, first_goal_minute, "
+            "first_goal_team_id, home_team_id, away_team_id "
+            "FROM predictions_log WHERE league_id = ? AND ft_home IS NOT NULL "
+            "ORDER BY date_utc DESC LIMIT 40", [lid]) or []
+        for _r in _tl:
+            _dd = (_r.get('date_utc') or '')[:10]  # YYYY-MM-DD
+            _dstr = (_dd[8:10] + '/' + _dd[5:7] + '/' + _dd[0:4]) if len(_dd) == 10 else ''
+            _fh, _fa = _r.get('ft_home'), _r.get('ft_away')
+            _hh, _ha = _r.get('ht_home'), _r.get('ht_away')
+            _fgid = _r.get('first_goal_team_id')
+            _fgt = None
+            if _fgid is not None:
+                _fgt = 'home' if _fgid == _r.get('home_team_id') else ('away' if _fgid == _r.get('away_team_id') else None)
+            turso_recent.append({
+                'season': _r.get('season'), 'date_str': _dstr, 'time_str': '',
+                'home_team': _r.get('home_team_name'), 'away_team': _r.get('away_team_name'),
+                'ht_home': _hh, 'ht_away': _ha,
+                'st_home': (_fh - _hh) if (_fh is not None and _hh is not None) else None,
+                'st_away': (_fa - _ha) if (_fa is not None and _ha is not None) else None,
+                'ft_home': _fh, 'ft_away': _fa,
+                'total_goals': (_fh + _fa) if (_fh is not None and _fa is not None) else None,
+                'btts': None, 'result': None, 'goals_html': '', 'goals_text': '',
+                'q1': None, 'qx': None, 'q2': None,
+                'first_goal_min': _r.get('first_goal_minute'), 'first_goal_team': _fgt, 'fg_result': None,
+            })
+    except Exception:
+        turso_recent = []
+
+    def _rec_key(_r):
+        _p = (_r.get('date_str') or '').split('/')
+        return (_p[2] + _p[1].zfill(2) + _p[0].zfill(2)) if len(_p) == 3 else '00000000'
+    def _rec_dedup(_r):
+        return ((_r.get('home_team') or '').strip().lower() + '|'
+                + (_r.get('away_team') or '').strip().lower() + '|' + _rec_key(_r))
+    _merged, _seen = [], set()
+    for _r in (turso_recent + recent):  # Turso prima: su un duplicato vince il dato live
+        _k = _rec_dedup(_r)
+        if _k in _seen:
+            continue
+        _seen.add(_k)
+        _merged.append(_r)
+    _merged.sort(key=_rec_key, reverse=True)
+    recent = _merged[:30]
 
     # Tutte per le statistiche (asc)
     all_m = query("""

@@ -919,11 +919,14 @@ var _trLeaguesLoaded = false;
   async function loadTrend() {
     const leagueEl = document.getElementById('trend-league-sel');
     const marketEl = document.getElementById('trend-market-sel');
-    const league = leagueEl ? leagueEl.value : '';
+    const leagueVal = leagueEl ? leagueEl.value : '';
+    var league = leagueVal, country = '';
+    if (leagueVal.indexOf('|') >= 0) { var _pp = leagueVal.split('|'); league = _pp[0]; country = _pp[1] || ''; }
     const market = marketEl ? marketEl.value : '';
     let url = '/api/ml-accuracy-trend';
     const params = [];
     if (league) params.push('league=' + encodeURIComponent(league));
+    if (country) params.push('country=' + encodeURIComponent(country));
     if (market) params.push('market=' + encodeURIComponent(market));
     if (params.length) url += '?' + params.join('&');
     try {
@@ -933,7 +936,7 @@ var _trLeaguesLoaded = false;
       if (!league && !market && leagueEl && leagueEl.options.length === 1 && data.league_summary) {
         data.league_summary.forEach(r => {
           const o = document.createElement('option');
-          o.value = r.league_name; o.textContent = (r.country ? r.country + ' – ' : '') + r.league_name; leagueEl.appendChild(o);
+          o.value = r.league_name + '|' + (r.country || ''); o.textContent = (r.country ? r.country + ' – ' : '') + r.league_name; leagueEl.appendChild(o);
         });
       }
       _drawTrendChart(data.trend || []);

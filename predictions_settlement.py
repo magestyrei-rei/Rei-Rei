@@ -1860,6 +1860,7 @@ def register(app):
             _ensure_picks_ddl()
             market = request.args.get('market', '').strip()
             league = request.args.get('league', '').strip()
+            country = request.args.get('country', '').strip()  # disambigua leghe omonime (Serie A IT vs BR)
 
             # Costruisce WHERE clause dinamicamente
             where_parts = ["result IS NOT NULL"]
@@ -1870,6 +1871,9 @@ def register(app):
             if league:
                 where_parts.append("league_name = ?")
                 args.append(league)
+                if country:
+                    where_parts.append("country = ?")
+                    args.append(country)
             where = " AND ".join(where_parts)
 
             # --- Trend settimanale (per mercato se filtrato, altrimenti globale) ---
@@ -1901,6 +1905,9 @@ def register(app):
                 if league:
                     bm_where_parts.append("league_name = ?")
                     bm_args.append(league)
+                    if country:
+                        bm_where_parts.append("country = ?")
+                        bm_args.append(country)
                 bm_where = " AND ".join(bm_where_parts)
                 by_market_weekly = _turso_select_rows(
                     "SELECT strftime('%Y-%W', datetime(logged_at, 'unixepoch')) as week, "
@@ -1923,12 +1930,12 @@ def register(app):
                     lg_args.append(market)
                 lg_where = " AND ".join(lg_where_parts)
                 league_summary = _turso_select_rows(
-                    "SELECT league_name, MIN(country) as country, "
+                    "SELECT league_name, country, "
                     "COUNT(*) as total, "
                     "SUM(CASE WHEN result='WIN' THEN 1 ELSE 0 END) as wins, "
                     "ROUND(100.0 * SUM(CASE WHEN result='WIN' THEN 1 ELSE 0 END) / COUNT(*), 1) as accuracy_pct "
                     "FROM ml_picks_log WHERE " + lg_where +
-                    " GROUP BY league_name HAVING COUNT(*) >= 3 ORDER BY total DESC LIMIT 30",
+                    " GROUP BY league_name, country HAVING COUNT(*) >= 3 ORDER BY total DESC LIMIT 40",
                     lg_args if lg_args else None
                 )
 
@@ -1951,6 +1958,7 @@ def register(app):
             limit   = min(int(request.args.get('limit', 30)), 100)
             league  = request.args.get('league', '').strip()
             country = request.args.get('country', '').strip()
+            league_id = request.args.get('league_id', '').strip()  # chiave univoca: evita di mescolare leghe omonime
             base_sel = (
                 "SELECT fixture_id, league_name, country, league_id, "
                 "home_team_name, away_team_name, "
@@ -1958,7 +1966,9 @@ def register(app):
                 "FROM predictions_log WHERE ft_home IS NOT NULL "
                 "AND first_goal_minute IS NOT NULL AND first_goal_minute <= 16"
             )
-            if league and country:
+            if league_id:
+                rows = _turso_select_rows(base_sel + " AND league_id = ? ORDER BY settled_ts DESC LIMIT ?", [league_id, limit])
+            elif league and country:
                 rows = _turso_select_rows(base_sel + " AND league_name = ? AND country = ? ORDER BY settled_ts DESC LIMIT ?", [league, country, limit])
             elif league:
                 rows = _turso_select_rows(base_sel + " AND league_name = ? ORDER BY settled_ts DESC LIMIT ?", [league, limit])
