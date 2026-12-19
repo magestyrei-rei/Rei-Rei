@@ -461,6 +461,7 @@ def api_league_detail(lid):
             "ht_home, ht_away, ft_home, ft_away, first_goal_minute, "
             "first_goal_team_id, home_team_id, away_team_id "
             "FROM predictions_log WHERE league_id = ? AND ft_home IS NOT NULL "
+            "AND first_goal_minute IS NOT NULL AND first_goal_minute <= 16 "  # solo early-goal: lo storico legacy e' <=16'
             "ORDER BY date_utc DESC LIMIT 40", [lid]) or []
         for _r in _tl:
             _dd = (_r.get('date_utc') or '')[:10]  # YYYY-MM-DD
