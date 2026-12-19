@@ -2054,6 +2054,51 @@ def register(app):
         except Exception as e:
             return jsonify({'error': str(e)[:300]}), 500
 
+    @app.route('/api/admin/add-eg-match')
+    def api_admin_add_eg_match():
+        """Aggiunge a mano un match early-goal in predictions_log (per match reali che
+        l'app non ha tracciato). Token-protected (INGEST_TOKEN). Params:
+        league_id, league_name, country, date=YYYY-MM-DD, home, away,
+        hth, hta, fth, fta, fgm (minuto 1o gol), fgt (home|away), [fixture_id]."""
+        tok = request.args.get('token', '') or request.headers.get('X-Ingest-Token', '')
+        if not INGEST_TOKEN or tok != INGEST_TOKEN:
+            return jsonify({'error': 'forbidden'}), 403
+        try:
+            a = request.args
+            lid = int(a.get('league_id') or 0)
+            home = (a.get('home') or '').strip()
+            away = (a.get('away') or '').strip()
+            if not lid or not home or not away:
+                return jsonify({'error': 'league_id, home, away richiesti'}), 400
+            def _i(k):
+                v = a.get(k)
+                return int(v) if (v is not None and v != '') else None
+            date = (a.get('date') or '').strip()  # YYYY-MM-DD
+            date_utc = (date + 'T12:00:00+00:00') if len(date) == 10 else date
+            fgt = (a.get('fgt') or '').strip().lower()
+            home_id, away_id = 1, 2  # id sintetici: la mappa casa/ospite del 1o gol confronta con questi
+            fg_team_id = home_id if fgt == 'home' else (away_id if fgt == 'away' else None)
+            # fixture_id deterministico: niente collisioni coi veri (~7 cifre), idempotente
+            fxid = a.get('fixture_id')
+            fxid = int(fxid) if fxid else (int(date.replace('-', '') or '0') * 1000 + lid)
+            rec = {
+                'fixture_id': fxid, 'league_id': lid,
+                'league_name': (a.get('league_name') or '').strip() or None,
+                'country': (a.get('country') or '').strip() or None,
+                'season': a.get('season'),
+                'date_utc': date_utc,
+                'home_team_id': home_id, 'home_team_name': home,
+                'away_team_id': away_id, 'away_team_name': away,
+                'ft_home': _i('fth'), 'ft_away': _i('fta'),
+                'ht_home': _i('hth'), 'ht_away': _i('hta'),
+                'status': 'FT',
+                'first_goal_minute': _i('fgm'), 'first_goal_team_id': fg_team_id,
+            }
+            _upsert(rec)
+            return jsonify({'ok': True, 'added': home + '-' + away, 'fixture_id': fxid})
+        except Exception as e:
+            return jsonify({'error': str(e)[:300]}), 500
+
     @app.route('/api/eg-matches')
     def api_eg_matches():
         """Ultimi N match con primo gol <=16' da early_goal_log (fonte n8n)."""
